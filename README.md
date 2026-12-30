@@ -2,7 +2,7 @@
 
 **A new brain for an old Popsical Remix II karaoke machine.** The box's own software only plays Popsical's catalogue. This replaces it with an app that plays any karaoke video on YouTube, plus an offline song library with AI-separated vocals, a phone remote, real hardware mic controls, Japanese-style pitch bars and a singing score. The wireless mics still come through the same speaker, and nothing on the box is rooted.
 
-Built with [Claude Code](https://claude.com/claude-code). The story of how it came together is in [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md).
+Built with [Claude Code](https://claude.com/claude-code). The story of how it came together is in [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md), and as an illustrated write-up: [**project story (PDF)**](docs/bchus-karaoke-story.pdf).
 
 ## Features
 
@@ -70,6 +70,7 @@ You need a Popsical Remix II (or a similar Android TV box) and a Mac on the same
 | `tools/add_song.py` | Adds songs to My Songs: AI vocal split, lyrics, melody, upload |
 | `tools/melody.py` | Works out the sung melody from a vocal track, for the pitch bars |
 | `docs/DEVELOPER_NOTES.md` | Detailed notes, hardware findings and version history |
+| `docs/bchus-karaoke-story.pdf` | Illustrated project story |
 
 ## A note on content
 
