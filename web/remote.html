@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0d12">
+<title>Bchu’s Karaoke Remote</title>
+<style>
+  :root { --bg:#0d0d12; --panel:#181822; --card:#22222e; --fg:#f2f2f5; --dim:#9a9aae; --accent:#ff4f8b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 -apple-system, system-ui, Roboto, sans-serif; padding-bottom:80px; }
+  header { position:sticky; top:0; z-index:5; background:var(--panel); padding:12px 14px 10px; border-bottom:1px solid #2a2a38; }
+  .now { display:flex; gap:10px; align-items:center; }
+  .now img { width:64px; height:36px; object-fit:cover; border-radius:4px; background:#000; flex:none; }
+  .now .t { font-size:14px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .controls { display:flex; gap:8px; margin-top:10px; }
+  .controls button { flex:1; }
+  button { font:inherit; color:var(--fg); background:var(--card); border:0; border-radius:10px; padding:10px 12px; }
+  button:active { opacity:.7; }
+  button.primary { background:var(--accent); color:#fff; }
+  button.on { background:#3a2030; color:var(--accent); }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--panel); border-top:1px solid #2a2a38; padding-bottom:env(safe-area-inset-bottom); z-index:5; }
+  nav button { flex:1; background:none; border-radius:0; padding:14px 4px; font-size:14px; color:var(--dim); }
+  nav button.active { color:var(--accent); }
+  section { display:none; padding:12px 14px; }
+  section.on { display:block; }
+  .search { display:flex; gap:8px; }
+  .search input { flex:1; font:inherit; color:var(--fg); background:var(--card); border:0; border-radius:10px; padding:10px 12px; min-width:0; }
+  .item { display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid #22222e; }
+  .item img { width:96px; height:54px; object-fit:cover; border-radius:6px; background:#000; flex:none; }
+  .item .info { flex:1; min-width:0; }
+  .item .t { font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .item .c { font-size:12px; color:var(--dim); }
+  .item button { flex:none; padding:8px 10px; font-size:14px; }
+  .note { color:var(--dim); font-size:14px; }
+  h3 { font-size:13px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; margin:18px 0 6px; }
+  label { display:block; margin:16px 0 6px; color:var(--dim); font-size:14px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .presets { display:flex; gap:8px; flex-wrap:wrap; }
+  #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:rgba(0,0,0,.85); padding:10px 16px; border-radius:20px; display:none; z-index:9; font-size:14px; max-width:90%; text-align:center; }
+  .err { color:#ff8080; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .chips button { font-size:13px; padding:6px 10px; }
+  #scoreBanner { display:none; margin-top:10px; background:#2a1a24; border-radius:10px; padding:8px 12px; font-size:14px; }
+  #scoreBanner b { color:var(--accent); font-size:20px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="now"><img id="nowImg" alt=""><div class="t" id="nowTitle">Connecting to the TV…</div></div>
+  <div class="controls">
+    <button id="pause">⏯</button><button id="restart">⏮</button><button id="skip">⏭</button><button id="fav">☆</button><button id="resync" title="Resync sound and picture">⟲</button><button id="volDown">🔉</button><button id="volUp">🔊</button>
+  </div>
+  <div id="scoreBanner"></div>
+</header>
+
+<section id="s-search" class="on">
+  <form class="search" id="searchForm"><input id="q" type="search" placeholder="Song or artist, or paste a YouTube link" autocomplete="off"><button class="primary">Search</button></form>
+  <label style="margin:8px 0 0"><input type="checkbox" id="addKaraoke" checked> add "karaoke" to searches</label>
+  <div class="chips" id="recent"></div>
+  <p class="note" id="searchInfo"></p>
+  <div id="results"></div>
+</section>
+
+<section id="s-queue">
+  <h3>Up next</h3>
+  <div id="queue"></div>
+</section>
+
+<section id="s-saved">
+  <h3>Favourites</h3>
+  <div id="favs"></div>
+  <h3>Recently played</h3>
+  <div id="history"></div>
+</section>
+
+<section id="s-lib">
+  <p class="note">Songs stored on the box, with the vocals separated by AI. They play without the internet.</p>
+  <div id="libNow" class="note"></div>
+  <div class="controls"><button id="libPause">⏯ Pause</button><button id="libNext">⏭ Skip</button><button id="libRestart">⏮ Restart</button><button id="libStop">⏹ Stop</button></div>
+  <h3>Up next <span class="note" id="libQCount"></span></h3>
+  <div id="libQueue"></div>
+  <h3>Vocals</h3>
+  <div class="controls"><button data-vox="0">Off</button><button data-vox="35">Guide</button><button data-vox="100">Full</button></div>
+  <label>Vocals level <span id="v-vox"></span></label><input type="range" id="libVox" min="0" max="100" step="5">
+  <div class="controls"><button id="libLyrics">Lyrics: ON</button><button id="libBars">Pitch bars: ON</button></div>
+  <h3>Picture sync <span class="note" id="libSync"></span></h3>
+  <div class="controls"><button data-nudge="-1000">◀◀ 1 s</button><button data-nudge="-100">◀ 0.1 s</button><button data-nudge="100">0.1 s ▶</button><button data-nudge="1000">1 s ▶▶</button></div>
+  <div class="controls"><button id="libResync">⟲ Snap to music</button><button id="libAuto">Auto-fix: OFF</button></div>
+  <p class="note">Picture ahead of the music? ◀ freezes the picture for a moment. Behind? ▶ pauses the music for a moment so the picture catches up.</p>
+  <h3>Songs on the box <span class="note" id="libCount"></span></h3>
+  <div class="search"><input id="libQ" type="search" placeholder="Search my songs: title or artist" autocomplete="off"></div>
+  <div id="libList"></div>
+  <p class="note" id="libStorage"></p>
+  <p class="note">Add songs from the Mac: <code>python3 tools/add_song.py "&lt;YouTube link or music file&gt;"</code>, or put many links in <code>tools/queue.txt</code> and run <code>python3 tools/add_song.py -f tools/queue.txt</code></p>
+</section>
+
+<section id="s-mic">
+  <div id="mixer">
+    <label>Volume (whole box) <span id="v-master"></span></label><input type="range" id="masterVol" min="0" max="100" step="5">
+    <label>Mic volume <span id="v-mic"></span></label><input type="range" id="mic" min="0" max="10" step="1">
+    <div class="controls"><button id="echoOn">Echo: OFF</button><button id="reverbOn">Reverb: OFF</button></div>
+    <label>Echo amount <span id="v-echo"></span></label><input type="range" id="echo" min="0" max="100" step="4">
+    <label>Reverb amount <span id="v-reverb"></span></label><input type="range" id="reverb" min="0" max="60" step="2">
+    <h3>Presets</h3>
+    <div class="presets"><button data-preset="dry">Dry</button><button data-preset="good">Good</button><button data-preset="karaoke">Karaoke</button><button data-preset="pro">Pro</button></div>
+  </div>
+  <p class="note" id="noMixer" style="display:none">The box's mic mixer isn't reachable right now.</p>
+</section>
+
+<nav>
+  <button data-s="search" class="active">🔎 Search</button>
+  <button data-s="queue">🎵 Queue <span id="qcount"></span></button>
+  <button data-s="saved">★ Saved</button>
+  <button data-s="lib">💾 Songs</button>
+  <button data-s="mic">🎤 Mic</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display='none',2200); }
+async function api(path){ const r = await fetch(path, {cache:'no-store'}); return r.json(); }
+const qs = o => Object.entries(o).map(([k,v]) => k+'='+encodeURIComponent(v ?? '')).join('&');
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x===b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id==='s-'+b.dataset.s));
+});
+
+let state = {}, mixerBusyUntil = 0;
+function row(v, buttons){
+  return `<div class="item"><img src="${esc(v.thumb)}" alt=""><div class="info"><div class="t">${esc(v.title)}</div><div class="c">${esc(v.ch||'')}</div></div>${buttons}</div>`;
+}
+async function add(v){
+  await api('/api/add?'+qs({id:v.id, title:v.title, thumb:v.thumb}));
+  toast('Added: '+v.title); refresh();
+}
+const cmd = (c, i=0) => api('/api/cmd?'+qs({c, i})).then(() => setTimeout(refresh, 500));
+
+function render(){
+  const cur = state.current, local = state.local || {}, libMode = state.mode === 'lib';
+  if (libMode) {
+    $('#nowTitle').textContent = local.title ? '💾 ' + local.title + (local.paused ? ' (paused)' : '') : '💾 My Songs: nothing playing';
+    $('#nowImg').src = local.id ? '/lib/'+encodeURIComponent(local.id)+'/thumb.jpg' : ''; $('#nowImg').style.visibility = local.id ? 'visible' : 'hidden';
+  } else {
+    $('#nowTitle').textContent = cur ? cur.title : 'Nothing playing. Add a song!';
+    $('#nowImg').src = cur ? cur.thumb : ''; $('#nowImg').style.visibility = cur ? 'visible' : 'hidden';
+  }
+  renderLibNow();
+  $('#fav').textContent = state.currentFav ? '★' : '☆';
+  $('#fav').classList.toggle('on', !!state.currentFav);
+  const q = state.queue || [];
+  $('#qcount').textContent = q.length ? '('+q.length+')' : '';
+  $('#queue').innerHTML = q.map((v,i) => row(v, `${i ? `<button data-top="${i}">Next</button>` : ''}<button data-rm="${i}">✕</button>`)).join('') || '<p class="note">The queue is empty.</p>';
+  $('#queue').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => cmd('remove', +b.dataset.rm));
+  $('#queue').querySelectorAll('[data-top]').forEach(b => b.onclick = () => cmd('top', +b.dataset.top));
+  const favs = state.favs || [], hist = state.history || [];
+  $('#favs').innerHTML = favs.map((v,i) => row(v, `<button data-add="f${i}" class="primary">Add</button><button data-unfav="${i}">✕</button>`)).join('') || '<p class="note">No favourites yet. Tap ☆ while a song plays.</p>';
+  $('#history').innerHTML = hist.map((v,i) => row(v, `<button data-add="h${i}" class="primary">Add</button>`)).join('') || '<p class="note">Nothing played yet.</p>';
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { const k=b.dataset.add; add((k[0]==='f'?favs:hist)[+k.slice(1)]); });
+  document.querySelectorAll('[data-unfav]').forEach(b => b.onclick = () => cmd('unfav', +b.dataset.unfav));
+  if (Date.now() > mixerBusyUntil) renderMixer(state.mixer);
+  if (Date.now() > volBusyUntil) showVol(state.volume);
+  const rs = state.searches || [];
+  $('#recent').innerHTML = rs.slice(0,8).map((q,i) => `<button data-q="${i}">${esc(q)}</button>`).join('');
+  $('#recent').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#q').value = rs[+b.dataset.q]; $('#searchForm').requestSubmit(); });
+  const ls = state.lastScore;
+  const fresh = ls && Date.now() - ls.at < 10*60*1000;
+  $('#scoreBanner').style.display = fresh ? 'block' : 'none';
+  if (fresh) $('#scoreBanner').innerHTML = ls.heard ? `Last score: <b>${ls.score}</b> · ${esc(ls.title)}<br><span class="note">Singing ${ls.singing}% · In tune ${ls.inTune}% · Steady ${ls.steady}%</span>` : `No singing heard on “${esc(ls.title)}”`;
+  if (!$('#searchInfo').dataset.keep && state.quotaUsed != null) $('#searchInfo').textContent = `Searches today: ${state.quotaUsed} of about ${state.quotaLimit} free`;
+}
+function renderMixer(m){
+  const ok = m && m.available;
+  $('#mixer').style.display = ok ? 'block' : 'none';
+  $('#noMixer').style.display = ok ? 'none' : 'block';
+  if (!ok) return;
+  ['mic','echo','reverb'].forEach(k => { $('#'+k).value = m[k]; });
+  $('#v-mic').textContent = m.mic+' / 10'; $('#v-echo').textContent = m.echo; $('#v-reverb').textContent = m.reverb;
+  $('#echoOn').textContent = 'Echo: '+(m.echoOn?'ON':'OFF'); $('#echoOn').classList.toggle('on', !!m.echoOn);
+  $('#reverbOn').textContent = 'Reverb: '+(m.reverbOn?'ON':'OFF'); $('#reverbOn').classList.toggle('on', !!m.reverbOn);
+}
+async function refresh(){
+  try { state = await api('/api/state'); render(); }
+  catch(e){ $('#nowTitle').textContent = 'Can\'t reach the TV. Is Bchu’s Karaoke open, and are you on the same Wi-Fi?'; }
+}
+
+// overall volume
+let volBusyUntil = 0, volTimer = null;
+function showVol(v){ if (v == null) return; $('#masterVol').value = v; $('#v-master').textContent = v+'%'; }
+async function volStep(d){ volBusyUntil = Date.now() + 1500; const r = await api('/api/volume?'+qs({step:d})); showVol(r.volume); toast('Volume '+r.volume+'%'); }
+$('#volUp').onclick = () => volStep(1);
+$('#volDown').onclick = () => volStep(-1);
+$('#masterVol').oninput = function(){
+  volBusyUntil = Date.now() + 1500; $('#v-master').textContent = this.value+'%';
+  clearTimeout(volTimer); const v = this.value; volTimer = setTimeout(() => api('/api/volume?'+qs({value:v})), 120);
+};
+// ---- My Songs ----
+let lib = [], voxBusyUntil = 0, voxTimer = null;
+const libCmd = (c, v=0) => api('/api/lib/cmd?'+qs({c, v})).then(() => setTimeout(refresh, 400));
+function renderLibNow(){
+  const l = state.local || {};
+  $('#libNow').textContent = state.mode !== 'lib' ? 'The TV is in YouTube mode. Playing a song here switches it to My Songs.'
+    : l.title ? (l.paused ? 'Paused: ' : 'Now playing: ') + l.title : 'Nothing playing.';
+  if (Date.now() > voxBusyUntil && l.vocals != null) { $('#libVox').value = l.vocals; $('#v-vox').textContent = l.vocals ? l.vocals+'%' : 'off'; }
+  document.querySelectorAll('[data-vox]').forEach(b => b.classList.toggle('on', +b.dataset.vox === l.vocals));
+  $('#libSync').textContent = !l.title ? '' : l.hasVideo === false ? '(no video)' : l.holding ? '(holding the picture…)' : l.catching ? '(catching up…)'
+    : l.drift == null ? '(measuring…)' : Math.abs(l.drift) < 100 ? '(in sync)'
+    : `(picture ${(Math.abs(l.drift)/1000).toFixed(1)} s ${l.drift > 0 ? 'ahead' : 'behind'})`;
+  $('#libAuto').textContent = 'Auto-fix: ' + (l.autoSync ? 'ON' : 'OFF'); $('#libAuto').classList.toggle('on', !!l.autoSync);
+  $('#libLyrics').textContent = 'Lyrics: ' + (l.lyrics ? 'ON' : 'OFF'); $('#libLyrics').classList.toggle('on', !!l.lyrics);
+  $('#libBars').textContent = 'Pitch bars: ' + (l.bars ? 'ON' : 'OFF'); $('#libBars').classList.toggle('on', !!l.bars);
+  const q = (state.mode === 'lib' && l.queue) || [];
+  $('#libQCount').textContent = q.length ? `(${q.length})` : '';
+  const key = JSON.stringify(q);
+  if (key !== renderLibNow.qKey) {   // only redraw when it changed, so buttons don't jump under your finger
+    renderLibNow.qKey = key;
+    $('#libQueue').innerHTML = q.map((v,i) => row({title:v.title, thumb:'/lib/'+encodeURIComponent(v.id)+'/thumb.jpg', ch: i === 0 ? 'Next' : ''},
+        (i ? `<button data-qtop="${i}">↑ Next</button>` : '') + `<button data-unq="${i}">✕</button>`)).join('')
+      || '<p class="note">Nothing lined up. Tap “+ Queue” on a song below.</p>';
+    $('#libQueue').querySelectorAll('[data-unq]').forEach(b => b.onclick = () => libCmd('unqueue', +b.dataset.unq));
+    $('#libQueue').querySelectorAll('[data-qtop]').forEach(b => b.onclick = () => libCmd('qtop', +b.dataset.qtop));
+  }
+}
+// every word typed must appear in the title or artist (case and accents ignored)
+const plain = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+async function loadLib(){
+  try { lib = await api('/api/lib/list'); } catch (e) { lib = []; }
+  renderLib();
+  try {
+    const st = await api('/api/lib/storage');
+    $('#libStorage').textContent = st.map(d => `${d.name}: ${(d.freeMb/1024).toFixed(1)} GB free of ${(d.totalMb/1024).toFixed(1)} GB`).join(' · ');
+  } catch (e) {}
+}
+$('#libQ').addEventListener('input', renderLib);
+function renderLib(){
+  const words = plain($('#libQ').value).split(/\s+/).filter(Boolean);
+  const match = v => words.every(w => plain(v.title + ' ' + (v.artist || '')).includes(w));
+  const shown = lib.filter(v => !words.length || match(v)).length;
+  $('#libCount').textContent = !lib.length ? '' : words.length ? `(${shown} of ${lib.length})` : `(${lib.length})`;
+  const mins = s => s ? Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0') : '';
+  $('#libList').innerHTML = lib.map((v,i) => words.length && !match(v) ? '' : row({title:v.title, thumb:v.hasThumb ? '/lib/'+encodeURIComponent(v.id)+'/thumb.jpg' : '', ch:[v.artist, mins(v.duration), v.hasVocals?'vocals on/off':'', v.hasMelody?'pitch bars':'', v.usb?'USB':''].filter(Boolean).join(' · ')},
+      `<button data-play="${i}" class="primary">Play</button><button data-queue="${i}">+ Queue</button><button data-del="${i}">✕</button>`)).join('')
+    || `<p class="note">${lib.length ? 'No songs match that search.' : 'No songs on the box yet.'}</p>`;
+  $('#libList').querySelectorAll('[data-play]').forEach(b => b.onclick = async () => { await api('/api/lib/play?'+qs({song: lib[+b.dataset.play].id})); toast('Playing on the TV'); setTimeout(refresh, 500); });
+  $('#libList').querySelectorAll('[data-queue]').forEach(b => b.onclick = async () => { await api('/api/lib/play?'+qs({song: lib[+b.dataset.queue].id, queue: 1})); toast('Queued: '+lib[+b.dataset.queue].title); setTimeout(refresh, 500); });
+  $('#libList').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const v = lib[+b.dataset.del];
+    if (!confirm('Delete "'+v.title+'" from the box?')) return;
+    await api('/api/lib/delete?'+qs({song: v.id})); toast('Deleted'); loadLib();
+  });
+}
+document.querySelector('nav [data-s="lib"]').addEventListener('click', loadLib);
+$('#libPause').onclick = () => libCmd('pause');
+$('#libRestart').onclick = () => libCmd('restart');
+$('#libStop').onclick = () => libCmd('stop');
+$('#libNext').onclick = () => libCmd('next');
+$('#libBars').onclick = () => libCmd('bars', (state.local && state.local.bars) ? 0 : 1);
+$('#libResync').onclick = () => { libCmd('resync'); toast('⟲ Snapped to the music'); };
+$('#libAuto').onclick = () => libCmd('autosync', (state.local && state.local.autoSync) ? 0 : 1);
+document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => { const ms = +b.dataset.nudge; libCmd('nudge', ms); toast(ms < 0 ? `Picture held back ${-ms/1000} s` : `Music paused ${ms/1000} s`); });
+$('#libLyrics').onclick = () => libCmd('lyrics', (state.local && state.local.lyrics) ? 0 : 1);
+document.querySelectorAll('[data-vox]').forEach(b => b.onclick = () => { voxBusyUntil = 0; libCmd('vocals', +b.dataset.vox); });
+$('#libVox').oninput = function(){
+  voxBusyUntil = Date.now() + 1500; $('#v-vox').textContent = +this.value ? this.value+'%' : 'off';
+  clearTimeout(voxTimer); const v = +this.value; voxTimer = setTimeout(() => libCmd('vocals', v), 120);
+};
+
+$('#pause').onclick = () => cmd('pause');
+$('#resync').onclick = () => { cmd('resync'); toast('⟲ Resynced'); };
+$('#skip').onclick = () => cmd('skip');
+$('#restart').onclick = () => cmd('restart');
+$('#fav').onclick = () => cmd('fav');
+
+function parseId(s){ const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || s.match(/^([\w-]{11})$/); return m && m[1]; }
+$('#searchForm').onsubmit = async e => {
+  e.preventDefault();
+  const raw = $('#q').value.trim(); if (!raw) return;
+  $('#q').blur();
+  const id = parseId(raw);
+  if (id) { add({id, title:'YouTube video '+id, thumb:`https://i.ytimg.com/vi/${id}/mqdefault.jpg`}); return; }
+  const q = raw + ($('#addKaraoke').checked && !/karaoke/i.test(raw) ? ' karaoke' : '');
+  $('#results').innerHTML = '<p class="note">Searching…</p>';
+  try {
+    const j = await api('/api/search?'+qs({q}));
+    if (j.error) { $('#results').innerHTML = `<p class="note err">${esc(j.error)}</p>`; return; }
+    $('#searchInfo').dataset.keep = '1'; setTimeout(() => delete $('#searchInfo').dataset.keep, 8000);
+    $('#searchInfo').textContent = j.cached ? 'Saved results: this search didn\'t use any quota.' : `Searches today: ${j.used} of about ${j.limit} free`;
+    const items = j.items.map(v => ({...v, title:decode(v.title), ch:decode(v.ch)}));
+    $('#results').innerHTML = items.map((v,i) => row(v, `<button class="primary" data-r="${i}">Add</button>`)).join('') || '<p class="note">No results.</p>';
+    $('#results').querySelectorAll('[data-r]').forEach(b => b.onclick = () => { add(items[+b.dataset.r]); b.textContent='✓'; b.disabled=true; });
+  } catch(e) { $('#results').innerHTML = '<p class="note err">Search failed. Is the TV app still open?</p>'; }
+};
+
+let timers = {};
+function mixer(name, value){
+  mixerBusyUntil = Date.now() + 1500;
+  clearTimeout(timers[name]);
+  timers[name] = setTimeout(async () => { const m = await api('/api/mixer?'+qs({name, value})); state.mixer = m; }, 150);
+}
+['mic','echo','reverb'].forEach(k => $('#'+k).oninput = function(){
+  $('#v-'+k).textContent = this.value + (k==='mic'?' / 10':''); mixer(k, this.value);
+});
+$('#echoOn').onclick = () => { const on = !(state.mixer && state.mixer.echoOn); state.mixer.echoOn = on; renderMixer(state.mixer); mixer('echoOn', on?1:0); };
+$('#reverbOn').onclick = () => { const on = !(state.mixer && state.mixer.reverbOn); state.mixer.reverbOn = on; renderMixer(state.mixer); mixer('reverbOn', on?1:0); };
+const PRESETS = { dry:{echoOn:0,reverbOn:0}, good:{echoOn:1,echo:40,reverbOn:1,reverb:15}, karaoke:{echoOn:1,echo:40,reverbOn:1,reverb:10}, pro:{echoOn:1,echo:80,reverbOn:1,reverb:25} };
+document.querySelectorAll('[data-preset]').forEach(b => b.onclick = async () => {
+  for (const [k,v] of Object.entries(PRESETS[b.dataset.preset])) state.mixer = await api('/api/mixer?'+qs({name:k, value:v}));
+  mixerBusyUntil = 0; renderMixer(state.mixer); toast('Preset: '+b.textContent);
+});
+
+refresh(); setInterval(refresh, 2500);
+</script>
+</body>
+</html>

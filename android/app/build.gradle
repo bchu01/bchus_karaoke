@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.openoke.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.openoke.app'
+        minSdk 24          // Remix II ships with Android 7.x (API 24/25) or 11
+        targetSdk 30
+        versionCode 12
+        versionName '4.3'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // Copy the web app into the APK
+    sourceSets { main { assets.srcDirs += ['../../web'] } }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+    implementation 'com.google.zxing:core:3.5.3'   // QR code for the phone remote
+}

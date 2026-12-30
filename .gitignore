@@ -1,0 +1,15 @@
+# your processed songs, builds and local machine files: never uploaded
+songs-processed/
+versions/
+*.apk
+*.pdf
+tools/.venv/
+tools/__pycache__/
+tools/box.txt
+tools/queue.txt
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+.DS_Store
+*.part

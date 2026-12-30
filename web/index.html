@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bchu’s Karaoke</title>
+<!-- Written for Chrome 52 (the Popsical Remix II's WebView): no async/await, ?. , ??, grid, inset or flex gap. -->
+<style>
+  :root { --bg:#0d0d12; --panel:#181822; --fg:#f2f2f5; --dim:#9a9aae; --accent:#ff4f8b; --focus:#ffd34f; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:18px/1.35 Roboto, system-ui, sans-serif; overflow:hidden; }
+  #app { display:flex; height:100vh; }
+  #stage { position:relative; background:#000; flex:1; }
+  #player { position:absolute; top:0; left:0; width:100%; height:100%; }
+  /* Smooth mode: YouTube picks the stream from the player's size, so draw it at 2/3 size and scale it up.
+     The box then decodes ~720p instead of 1080p, which keeps sound and picture in step on this chip. */
+  body.smooth #player { width:66.667%; height:66.667%; transform:scale(1.5); transform-origin:0 0; }
+  #idle { position:absolute; top:0; left:0; right:0; bottom:0; background:#000; z-index:2; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--dim); text-align:center; padding:2rem; }
+  #idle h1 { color:var(--fg); font-size:3rem; margin:0 0 .5rem; }
+  #idleQr { margin-top:28px; display:none; }
+  #idleQr img { width:180px; height:180px; border-radius:8px; display:block; margin:0 auto 8px; }
+  #side { width:440px; flex:none; background:var(--panel); display:flex; flex-direction:column; overflow:hidden; }
+  .tabs { display:flex; border-bottom:1px solid #2a2a38; }
+  .tabs button { flex:1; border-radius:0; background:transparent; padding:14px 2px; font-size:15px; }
+  .tabs button.active { background:#242432; color:var(--accent); }
+  .pane { display:none; flex:1; overflow-y:auto; padding:12px; }
+  .pane.on { display:block; }
+  button, input, select { font:inherit; color:var(--fg); background:#242432; border:2px solid transparent; border-radius:8px; padding:8px 12px; }
+  button { cursor:pointer; }
+  button.on { background:#3a2030; color:var(--accent); }
+  :focus { outline:none; border-color:var(--focus) !important; box-shadow:0 0 0 2px var(--focus); }
+  input[type=text], input[type=password] { width:100%; }
+  .row > * + * { margin-left:8px; }
+  .row { display:flex; margin-bottom:10px; align-items:center; flex-wrap:wrap; }
+  .row > input[type=text] { flex:1; }
+  .item img + span { margin-left:10px; }
+  .item { display:flex; align-items:center; width:100%; text-align:left; margin-bottom:6px; padding:6px; }
+  .item img { width:96px; height:54px; object-fit:cover; border-radius:4px; flex:none; background:#000; }
+  .item .t { font-size:15px; }
+  .item .c { font-size:13px; color:var(--dim); }
+  .pair { display:flex; align-items:center; margin-bottom:6px; }
+  .pair .item { margin-bottom:0; flex:1; }
+  .pair .x { margin-left:6px; flex:none; padding:8px 12px; }
+  h3 { font-size:15px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; margin:16px 0 8px; }
+  label.ctl { display:block; margin:12px 0 4px; color:var(--dim); font-size:15px; }
+  input[type=range] { width:100%; padding:0; }
+  .note { color:var(--dim); font-size:14px; }
+  .now { background:#20202c; border-radius:8px; padding:10px; margin-bottom:10px; font-size:15px; }
+  #phoneQr { width:240px; height:240px; border-radius:8px; display:block; margin:10px auto; background:#fff; }
+  #phoneUrl { text-align:center; font-size:20px; color:var(--fg); word-break:break-all; }
+  #toast { position:fixed; left:50%; bottom:30px; transform:translateX(-50%); background:rgba(0,0,0,.85); padding:10px 18px; border-radius:20px; display:none; z-index:9; max-width:80%; text-align:center; }
+  body.hide-side #side { display:none; }
+  .chips button { font-size:14px; padding:5px 10px; margin:0 6px 6px 0; }
+  .chips { display:flex; flex-wrap:wrap; margin-bottom:6px; }
+  #scoreCard { position:absolute; top:0; left:0; right:0; bottom:0; z-index:4; display:none; flex-direction:column; align-items:center; justify-content:center; background:rgba(8,8,14,.92); text-align:center; }
+  #scoreCard .big { font-size:120px; font-weight:800; color:var(--accent); line-height:1; }
+  #scoreCard .stars { font-size:44px; letter-spacing:6px; color:var(--focus); margin:8px 0; }
+  #scoreCard .msg { font-size:30px; margin-bottom:18px; }
+  #scoreCard .bars { width:420px; text-align:left; font-size:18px; color:var(--dim); }
+  #scoreCard .bar { height:10px; background:#2a2a38; border-radius:5px; margin:4px 0 12px; overflow:hidden; }
+  #scoreCard .bar div { height:100%; background:var(--accent); }
+  #scoreCard .hint { margin-top:14px; color:var(--dim); font-size:15px; }
+  #volOsd { position:absolute; left:50%; top:40px; margin-left:-170px; width:340px; z-index:6; background:rgba(0,0,0,.8); border-radius:18px; padding:12px 18px; font-size:20px; display:none; }
+  #volOsd .lv { display:inline-block; width:220px; height:10px; background:#333; border-radius:5px; margin-left:12px; vertical-align:middle; overflow:hidden; }
+  #volOsd .lv div { height:100%; width:0; background:var(--focus); }
+  #liveMic { position:absolute; left:16px; bottom:16px; z-index:3; background:rgba(0,0,0,.6); border-radius:16px; padding:6px 12px; font-size:16px; display:none; }
+  #liveMic .lv { display:inline-block; width:60px; height:8px; background:#333; border-radius:4px; margin-left:8px; vertical-align:middle; overflow:hidden; }
+  #liveMic .lv div { height:100%; width:100%; background:var(--focus); transform:scaleX(0); transform-origin:0 50%; will-change:transform; }
+  .toggle { width:100%; text-align:left; }
+  .modes { display:flex; border-bottom:1px solid #2a2a38; }
+  .modes button { flex:1; border-radius:0; background:transparent; padding:12px 4px; font-size:17px; }
+  .modes button.on { background:#2a1a24; color:var(--accent); }
+  body.mode-lib .yt-only { display:none !important; }
+  body:not(.mode-lib) .lib-only { display:none !important; }
+  #localStage { position:absolute; top:0; left:0; right:0; bottom:0; background:#000; z-index:3; display:none; }
+  #localVideo { width:100%; height:100%; background:#000; }
+  /* native video (NativeVideo.java) plays behind the page: let it show through the stage */
+  html.nvid, html.nvid body, html.nvid #stage, html.nvid #localStage { background:transparent; }
+  html.nvid #localVideo { display:none !important; }
+  html.nvid #idle, html.nvid #player { visibility:hidden !important; }
+  #localCover { position:absolute; top:42%; left:50%; transform:translate(-50%,-50%); max-width:46%; max-height:56%; border-radius:12px; opacity:.55; display:none; }
+  #localTitle { position:absolute; top:18px; left:24px; right:24px; font-size:22px; color:#ddd; text-shadow:0 2px 6px #000; display:none; }
+  #lyrics { position:absolute; left:0; right:0; bottom:7%; text-align:center; padding:0 4%; display:none; will-change:transform; }
+  #lyCur { font-size:54px; font-weight:800; color:#fff; line-height:1.15; text-shadow:0 2px 4px #000; }
+  #lyCur.sung { color:var(--focus); }
+  /* Pitch bars: the song's melody scrolls right to left; the dot is the note you're singing now */
+  /* where the pitch bars go: the app draws them on its own layer at this spot (PitchBars.java) */
+  #pitchBars { position:absolute; left:3%; top:3%; width:94%; height:27%; display:none; z-index:2; }
+  body.bars-on #volOsd { top:34%; }
+  #melLive { position:absolute; right:4%; top:3.5%; z-index:2; font-size:18px; color:#fff; text-shadow:0 2px 6px #000; display:none; }
+  #scoreCard .drop { max-width:560px; margin-top:12px; color:var(--focus); font-size:16px; display:none; }
+  #lyNext { font-size:34px; color:#c8c8d4; margin-top:14px; text-shadow:0 2px 3px #000; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="player"></div>
+    <div id="idle">
+      <h1>Bchu’s Karaoke</h1>
+      <div><span id="idleHow">Search a song on the right, press Enter to queue it.</span><br>Press <b>M</b> (or the mic's back key) to show or hide the menu.<br>With the menu hidden, <b>▲ / ▼</b> change the volume.</div>
+      <div id="idleQr"><img alt=""><div>Scan to add songs from your phone</div></div>
+    </div>
+    <div id="localStage">
+      <video id="localVideo" muted playsinline preload="auto"></video>
+      <img id="localCover" alt="">
+      <div id="localTitle"></div>
+      <div id="pitchBars"></div><div id="melLive"></div>
+      <div id="lyrics"><div id="lyCur"></div><div id="lyNext"></div></div>
+    </div>
+    <div id="volOsd">🔊 <span id="volPct"></span><span class="lv"><div></div></span></div>
+    <div id="liveMic">🎤 <span id="liveNote">–</span><span class="lv"><div></div></span></div>
+    <div id="scoreCard">
+      <div class="note" id="scSong"></div>
+      <div class="big" id="scNum">0</div>
+      <div class="stars" id="scStars"></div>
+      <div class="msg" id="scMsg"></div>
+      <div class="bars">
+        Singing <span id="scSing"></span><div class="bar"><div id="scSingB"></div></div>
+        In tune <span id="scTune"></span><div class="bar"><div id="scTuneB"></div></div>
+        Steady <span id="scSteady"></span><div class="bar"><div id="scSteadyB"></div></div>
+        <div id="scMelRow" style="display:none">Melody (pitch bars) <span id="scMel"></span><div class="bar"><div id="scMelB"></div></div></div>
+      </div>
+      <div class="drop" id="scDrop"></div>
+      <div class="hint" id="scHint">Next song in a few seconds · press Enter to continue</div>
+    </div>
+  </div>
+  <div id="side">
+    <div class="modes"><button id="modeYt" class="on">▶ YouTube</button><button id="modeLib">💾 My Songs</button></div>
+    <div class="tabs">
+      <button data-tab="library" class="lib-only">Songs</button>
+      <button data-tab="search" class="active yt-only">Search</button>
+      <button data-tab="queue" class="yt-only">Queue<span id="qcount"></span></button>
+      <button data-tab="saved" class="yt-only">Saved</button>
+      <button data-tab="mic">Mic</button>
+      <button data-tab="phone">Phone</button>
+      <button data-tab="settings">Setup</button>
+    </div>
+
+    <div class="pane on" id="pane-search">
+      <div class="row"><input type="text" id="q" placeholder="Song or artist (or paste a YouTube link)"><button id="go">Go</button></div>
+      <label class="row note"><input type="checkbox" id="addKaraoke" checked> add "karaoke" to searches</label>
+      <div id="recentWrap"><h3>Recent searches</h3><div class="chips" id="recent"></div></div>
+      <p class="note" id="searchInfo"></p>
+      <div id="results"></div>
+    </div>
+
+    <div class="pane" id="pane-queue">
+      <div class="now" id="now">Nothing playing</div>
+      <div class="row"><button id="pause">Play / Pause</button><button id="skip">Skip</button><button id="restart">Restart</button></div>
+      <div class="row"><button id="resync">⟲ Resync sound and picture</button></div>
+      <div class="row"><button id="favNow">☆ Favourite this song</button></div>
+      <h3>Up next</h3>
+      <div id="queue"></div>
+    </div>
+
+    <div class="pane" id="pane-saved">
+      <h3>Favourites</h3>
+      <div id="favs"></div>
+      <h3>History</h3>
+      <div id="history"></div>
+      <div class="row"><button id="clearHistory">Clear history</button></div>
+    </div>
+
+    <div class="pane" id="pane-library">
+      <div class="now" id="libNow">Pick a song. These play from the box itself, no internet needed.</div>
+      <div class="row"><button id="libPauseBtn">Play / Pause</button><button id="libNextBtn">Skip</button><button id="libRestartBtn">Restart</button><button id="libStopBtn">Stop</button></div>
+      <h3>Up next <span class="note" id="libQCount"></span></h3>
+      <div id="libQueueList"></div>
+      <h3>Vocals</h3>
+      <div class="row"><button data-vox="0">Off</button><button data-vox="35">Guide</button><button data-vox="100">Full</button></div>
+      <label class="ctl">Vocals level <span id="v-vox"></span></label><input type="range" id="libVox" min="0" max="100" step="5">
+      <div class="row" style="margin-top:12px"><button id="libLyricsBtn">Lyrics: ON</button><button id="libBarsBtn">Pitch bars: ON</button></div>
+      <p class="note" id="libBarsNote"></p>
+      <h3>Picture sync <span class="note" id="libSyncInfo"></span></h3>
+      <div class="row"><button data-nudge="-1000">◀◀ 1 s</button><button data-nudge="-100">◀ 0.1 s</button><button data-nudge="100">0.1 s ▶</button><button data-nudge="1000">1 s ▶▶</button></div>
+      <div class="row"><button id="libResyncBtn">⟲ Snap to music</button><button id="libAutoBtn">Auto-fix: OFF</button></div>
+      <p class="note">Picture ahead of the music? ◀ freezes the picture for a moment. Behind? ▶ pauses the music for a moment so the picture catches up. With the menu hidden, ◀ / ▶ on the remote do 0.1 s.</p>
+      <h3>Songs on this box <span class="note" id="libCount"></span></h3>
+      <div class="row"><input type="text" id="libQ" placeholder="Search my songs: title or artist"><button id="libQClear">Clear</button></div>
+      <div id="libList"></div>
+      <p class="note" id="libStorage"></p>
+      <p class="note">Songs are added from the Mac with <b>tools/add_song.py</b>. The AI removes the vocals there, then the song is copied here and plays without the Mac or internet. ✕ deletes a song (press it twice).</p>
+    </div>
+
+    <div class="pane" id="pane-mic">
+      <div id="mixerUi" style="display:none">
+        <p class="note">These change the box's own mic mixer, the same settings Popsical's app uses.</p>
+        <label class="ctl">Mic volume <span id="v-mic"></span></label><input type="range" id="mic" min="0" max="10" step="1">
+        <div class="row" style="margin-top:14px"><button id="echoOn">Echo: OFF</button></div>
+        <label class="ctl">Echo amount <span id="v-echo"></span></label><input type="range" id="echo" min="0" max="100" step="4">
+        <div class="row" style="margin-top:14px"><button id="reverbOn">Reverb: OFF</button></div>
+        <label class="ctl">Reverb amount <span id="v-reverb"></span></label><input type="range" id="reverb" min="0" max="60" step="2">
+        <h3>Presets</h3>
+        <div class="row"><button data-preset="dry">Dry</button><button data-preset="good">Good</button><button data-preset="karaoke">Karaoke</button><button data-preset="pro">Pro</button></div>
+      </div>
+      <p class="note" id="noMixer">The box's mic mixer isn't available here (only inside the installed app on the Popsical box).</p>
+      <label class="ctl">Volume (whole box) <span id="v-master"></span></label><input type="range" id="masterVol" min="0" max="100" step="5">
+      <label class="ctl">Music level (music vs mics balance, YouTube and My Songs) <span id="v-music"></span></label><input type="range" id="musicVol" min="0" max="100" step="5" value="80">
+      <p class="note">Mic going quiet or cutting out on loud parts? The box squashes the whole sound when music and mic together get too loud. Turn <b>Music level</b> down (60–70%) and the TV or speaker up instead, and keep mic volume around 6–7. If the score card says the mic signal dropped out, it's the wireless link instead: fresh batteries and staying near the box help.</p>
+    </div>
+
+    <div class="pane" id="pane-phone">
+      <p class="note">Scan with your phone's camera to search and queue songs, skip, and change the mic settings. Your phone must be on the same Wi-Fi as this box.</p>
+      <img id="phoneQr" alt="">
+      <div id="phoneUrl"></div>
+    </div>
+
+    <div class="pane" id="pane-settings">
+      <label class="ctl">YouTube Data API key (needed for search; links work without it)</label>
+      <input type="password" id="apiKey" placeholder="AIza...">
+      <div class="row" style="margin-top:8px"><button id="saveKey">Save key</button></div>
+      <p class="note">Get a free key: Google Cloud Console → enable "YouTube Data API v3" → Credentials → API key. It's stored only on this device.</p>
+      <p class="note" id="quotaInfo"></p>
+      <h3>Options</h3>
+      <div class="row"><button class="toggle" id="optScore">Singing score after each song: ON</button></div>
+      <div class="row"><button class="toggle" id="optSmooth">Smooth video (720p): ON</button></div>
+      <div class="row"><button class="toggle" id="optResync">Auto-resync after a hiccup: ON</button></div>
+      <div class="row"><button class="toggle" id="optAuto">Open Bchu’s Karaoke when the box turns on: ON</button></div>
+      <p class="note">In My Songs, <b>pitch bars</b> show the song's melody (worked out from the AI-separated vocals) scrolling across the top, with a dot for the note you're singing. Any octave counts. The bars add a Melody rating to the score.</p>
+      <p class="note">The singing score listens to the mics during each song. Audio is analysed on the box as you sing and never saved or sent anywhere. It rates how much you sang, how in tune your notes were, and how steadily you held them. It can't tell whether you sang the right melody.</p>
+      <p class="note">Keys: arrows move, Enter selects, M or Back toggles the menu, Space pauses, N skips, R resyncs sound and picture, F favourites the current song.</p>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+var $ = function(s){ return document.querySelector(s); };
+function forEachEl(list, fn){ Array.prototype.forEach.call(list, fn); }
+var store = { get:function(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)); return v==null?d:v; }catch(e){ return d; } }, set:function(k,v){ localStorage.setItem(k, JSON.stringify(v)); } };
+var native = window.OpenOkeNative || null;
+var mode = store.get('mode','yt');   // 'yt' = YouTube, 'lib' = My Songs (stored on the box)
+function toast(msg){ var t=$('#toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.h); toast.h=setTimeout(function(){ t.style.display='none'; },2500); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function decode(s){ var t=document.createElement('textarea'); t.innerHTML=s; return t.value; }
+function songRow(v, i, note){ return '<button class="item" data-i="'+i+'"><img src="'+esc(v.thumb)+'"><span><div class="t">'+esc(v.title)+'</div><div class="c">'+esc(note||v.ch||'')+'</div></span></button>'; }
+// Only touch the DOM when a value really changed: on this box anything that changes over the video costs a repaint.
+function setText(el, v){ v=String(v); if(el.textContent!==v) el.textContent=v; }
+function setHtml(el, v){ if(el._h!==v){ el._h=v; el.innerHTML=v; } }
+function setDisp(el, v){ if(el.style.display!==v) el.style.display=v; }
+function setSrc(el, v){ if(el.getAttribute('src')!==v) el.src=v; }
+function bindRows(container, fn){ forEachEl(container.querySelectorAll('.item'), function(b){ b.onclick=function(){ fn(+b.dataset.i); }; }); }
+
+// ---------- Tabs ----------
+forEachEl(document.querySelectorAll('.tabs button'), function(b){ b.onclick=function(){ showTab(b.dataset.tab); }; });
+function showTab(name){
+  forEachEl(document.querySelectorAll('.tabs button'), function(b){ b.classList.toggle('active', b.dataset.tab===name); });
+  forEachEl(document.querySelectorAll('.pane'), function(p){ p.classList.toggle('on', p.id==='pane-'+name); });
+  if(name==='mic') refreshMixer();
+  if(name==='phone') refreshPhone();
+  if(name==='settings'){ showQuota(); renderOpts(); }
+}
+
+// ---------- Player, queue, favourites, hist ----------
+var player, ready=false, queue=store.get('queue',[]), current=null, favs=store.get('favs',[]), hist=store.get('history',[]);
+// The box can open this page before Wi-Fi is up (auto-start), so keep retrying YouTube's player script until it loads.
+var ytTries=0;
+function loadYtApi(){
+  if(window.YT && window.YT.Player) return;
+  var tag=document.createElement('script'); tag.src='https://www.youtube.com/iframe_api?r='+(ytTries++);
+  tag.onerror=function(){ tag.parentNode.removeChild(tag); setTimeout(loadYtApi, 8000); };
+  document.head.appendChild(tag);
+}
+loadYtApi();
+setInterval(function(){ if(!ready && !(window.YT && window.YT.Player)) loadYtApi(); }, 20000);
+window.onYouTubeIframeAPIReady = function(){
+  player = new YT.Player('player', {
+    // cc_load_policy 0 + iv_load_policy 3: no captions or annotations covering the video's own lyrics
+    playerVars:{ autoplay:1, playsinline:1, rel:0, modestbranding:1, fs:0, cc_load_policy:0, iv_load_policy:3 },
+    events:{
+      onReady:function(){ ready=true; player.setVolume(+$('#musicVol').value); if(queue.length && mode!=='lib') playNext(); },
+      onStateChange:function(e){ onPlayerState(e.data); publish(); },
+      onError:function(e){ toast('Video can\'t play here (error '+e.data+'), skipping'); playNext(); }
+    }
+  });
+};
+function slim(v){ return {id:v.id, title:v.title, thumb:v.thumb, ch:v.ch||''}; }
+function isFav(id){ for(var i=0;i<favs.length;i++) if(favs[i].id===id) return true; return false; }
+function toggleFav(v){
+  if(!v) return;
+  if(isFav(v.id)){ favs=favs.filter(function(f){ return f.id!==v.id; }); toast('Removed from favourites'); }
+  else { favs.unshift(slim(v)); toast('★ Added to favourites'); }
+  store.set('favs',favs); renderAll();
+}
+function addHistory(v){
+  hist=hist.filter(function(h){ return h.id!==v.id; });
+  hist.unshift(slim(v)); if(hist.length>100) hist.length=100;
+  store.set('history',hist);
+}
+function renderAll(){
+  store.set('queue', queue);
+  $('#qcount').textContent = queue.length ? ' ('+queue.length+')' : '';
+  $('#now').innerHTML = current ? 'Now playing: <b>'+esc(current.title)+'</b>' : 'Nothing playing';
+  $('#favNow').textContent = current && isFav(current.id) ? '★ Favourited (press to remove)' : '☆ Favourite this song';
+  $('#queue').innerHTML = queue.map(function(v,i){ return songRow(v,i,(v.by==='phone'?'📱 added from phone · ':'')+'Enter = remove'); }).join('') || '<p class="note">Queue is empty.</p>';
+  bindRows($('#queue'), function(i){ queue.splice(i,1); renderAll(); });
+  $('#favs').innerHTML = favs.map(function(v,i){ return '<div class="pair">'+songRow(v,i,'Enter = add to queue')+'<button class="x" data-x="'+i+'">✕</button></div>'; }).join('') || '<p class="note">No favourites yet. Press ☆ on the Queue tab while a song plays.</p>';
+  bindRows($('#favs'), function(i){ enqueue(favs[i]); });
+  forEachEl($('#favs').querySelectorAll('.x'), function(b){ b.onclick=function(){ toggleFav(favs[+b.dataset.x]); }; });
+  $('#history').innerHTML = hist.slice(0,50).map(function(v,i){ return songRow(v,i,(v.best!=null?'Best score '+v.best+' · ':'')+'Enter = add to queue'); }).join('') || '<p class="note">Songs you play will show up here.</p>';
+  bindRows($('#history'), function(i){ enqueue(hist[i]); });
+  publish();
+}
+function enqueue(v, by){
+  var item=slim(v); if(by) item.by=by;
+  queue.push(item); toast((by==='phone'?'📱 ':'')+'Queued: '+v.title);
+  if(ready && mode!=='lib' && ytIdle()) playNext(); else renderAll();
+}
+// Nothing is really playing: no song, the last one ended (the player doesn't always say so), or it never started.
+var ytLoadedAt=0, ytFinished=false, ytPausedByMode=false;
+function ytIdle(){
+  if(!current) return true;
+  if(!ready || scoreVisible()) return false;
+  var st=-1; try{ st=player.getPlayerState(); }catch(e){}
+  if(st===YT.PlayerState.ENDED) return true;
+  return (st===-1 || st===YT.PlayerState.CUED) && Date.now()-ytLoadedAt>15000;
+}
+// Safety net: if a song ends without the player saying so, move on anyway.
+setInterval(function(){
+  if(mode==='lib' || !ready || !current || ytFinished || scoreVisible() || Date.now()-ytLoadedAt<5000) return;
+  var st=-1; try{ st=player.getPlayerState(); }catch(e){}
+  if(st===YT.PlayerState.ENDED) finishSong();
+}, 3000);
+function playNext(){
+  if(scoringId) stopScoring();
+  if(scoreVisible()){ clearTimeout(cardTimer); $('#scoreCard').style.display='none'; }
+  current = queue.shift() || null;
+  $('#idle').style.display = current ? 'none' : 'flex';
+  if(current) addHistory(current);
+  renderAll();
+  ytFinished=false; ytLoadedAt=Date.now(); ytPausedByMode=false;
+  if(!ready) return;
+  if(current) player.loadVideoById(current.id); else player.stopVideo();
+}
+// ---------- Singing score ----------
+var scoringId=null, cardTimer=null, liveTimer=null, lastScore=store.get('lastScore',null);
+var opts=store.get('opts',{score:true});
+if(opts.smooth==null) opts.smooth=true;
+if(opts.autoResync==null) opts.autoResync=true;
+document.body.classList.toggle('smooth', !!opts.smooth);
+function scoreEnabled(){ return !!(native && opts.score); }
+// Some videos force captions on regardless of cc_load_policy; unloading the captions module turns them off.
+function noCaptions(){ try{ player.unloadModule('captions'); player.unloadModule('cc'); }catch(e){} }
+// Resync: seeking to where we already are makes the player line the picture back up with the sound.
+var lastResync=0, stalled=false;
+function resync(quiet){
+  if(mode==='lib'){ libResync(); if(!quiet) toast('⟲ Resynced'); return; }
+  if(!ready||!current) return;
+  lastResync=Date.now();
+  player.seekTo(player.getCurrentTime(), true);
+  if(!quiet) toast('⟲ Resynced');
+}
+function onPlayerState(st){
+  if(st===YT.PlayerState.PLAYING || st===YT.PlayerState.BUFFERING) noCaptions();
+  // a stall in the middle of a song is when the picture tends to fall behind: resync once it recovers
+  if(st===YT.PlayerState.BUFFERING && ready && player.getCurrentTime()>5 && Date.now()-lastResync>4000) stalled=true;
+  if(st===YT.PlayerState.PLAYING && stalled){ stalled=false; if(opts.autoResync) setTimeout(function(){ resync(true); }, 1200); }
+  if(st===YT.PlayerState.PLAYING){
+    if(scoreEnabled() && current && scoringId!==current.id){ native.scoreStart(); scoringId=current.id; startLive(); }
+    else if(scoringId) native.scorePause(false);
+  } else if(st===YT.PlayerState.PAUSED){ if(scoringId) native.scorePause(true); }
+  else if(st===YT.PlayerState.ENDED){ if(!ytFinished) finishSong(); }
+}
+function stopScoring(){ stopLive(); if(!scoringId) return null; var wasLib=String(scoringId).indexOf('lib:')===0; scoringId=null; var r=null; try{ r=JSON.parse(native.scoreStop()); }catch(e){}
+  if(r && wasLib){ var m=melResult(); if(m!=null) r.melody=m; } return r; }
+function startLive(){
+  stopLive(); $('#liveMic').style.display='block';
+  var lvNote=$('#liveNote'), lvBar=$('#liveMic .lv div'), lvLast=-1;
+  liveTimer=setInterval(function(){
+    try{ var l=JSON.parse(native.scoreLive()); setText(lvNote, l.mic ? (l.note||'–') : 'no mic');
+      var lv=Math.round(Math.min(1, Math.max(0, l.level||0))*20)/20;
+      if(lv!==lvLast){ lvLast=lv; lvBar.style.transform='scaleX('+lv+')'; } }catch(e){}
+  }, 400);
+}
+function stopLive(){ clearInterval(liveTimer); liveTimer=null; $('#liveMic').style.display='none'; }
+function finishSong(){
+  ytFinished=true;
+  var song=current, r=stopScoring();
+  if(r && r.seconds>=30 && song && opts.score){ showScore(r, song); return; }
+  playNext();
+}
+function showScore(r, song){
+  // with pitch bars, hitting the song's actual melody counts for over half the score
+  if(r.melody!=null && r.heard) r.score=Math.round(0.55*r.melody + 0.45*r.score);
+  var n=r.heard ? r.score : 0, stars=Math.round(n/20);
+  var msg = !r.mic ? 'Couldn\'t open the microphone' : !r.heard ? 'We didn\'t hear any singing' : n>=90?'Superstar!':n>=75?'Great job!':n>=60?'Nice singing!':n>=40?'Keep practising!':'Warm-up round!';
+  $('#scSong').textContent=song.title; $('#scNum').textContent=n; $('#scStars').textContent='★★★★★'.slice(0,stars)+'☆☆☆☆☆'.slice(0,5-stars); $('#scMsg').textContent=msg;
+  [['Sing','singing'],['Tune','inTune'],['Steady','steady'],['Mel','melody']].forEach(function(p){ var v=r[p[1]]||0; $('#sc'+p[0]).textContent=v+'%'; $('#sc'+p[0]+'B').style.width=v+'%'; });
+  $('#scMelRow').style.display = r.melody!=null ? 'block' : 'none';
+  var dr=r.dropouts||0;
+  $('#scDrop').textContent = dr>=3 ? '🎤 The mic signal itself cut out '+dr+' times, before it reached the box\'s mixer. That points to the wireless link: try fresh batteries and stay closer to the box.' : '';
+  $('#scDrop').style.display = dr>=3 ? 'block' : 'none';
+  $('#scHint').textContent = (mode!=='lib' ? queue.length : libQueue.length) ? 'Next song in a few seconds · press Enter to continue' : 'Press Enter to close';
+  $('#scoreCard').style.display='flex';
+  lastScore={title:song.title, id:song.id, score:n, heard:r.heard, at:Date.now(), singing:r.singing, inTune:r.inTune, steady:r.steady, melody:r.melody};
+  store.set('lastScore',lastScore);
+  hist.forEach(function(h){ if(h.id===song.id && r.heard && (h.best==null || n>h.best)) h.best=n; }); store.set('history',hist);
+  renderAll();
+  clearTimeout(cardTimer); cardTimer=setTimeout(closeScore, 9000);
+}
+function closeScore(){ if($('#scoreCard').style.display!=='flex') return; clearTimeout(cardTimer); $('#scoreCard').style.display='none'; if(mode!=='lib') playNext(); else libPlayQueued(); }
+function scoreVisible(){ return $('#scoreCard').style.display==='flex'; }
+
+function togglePause(){ if(mode==='lib'){ libTogglePause(); return; } if(!ready||!current) return; if(player.getPlayerState()===YT.PlayerState.PLAYING) player.pauseVideo(); else player.playVideo(); }
+$('#skip').onclick = playNext;
+$('#pause').onclick = togglePause;
+$('#restart').onclick = function(){ if(ready) player.seekTo(0); };
+$('#resync').onclick = function(){ resync(); };
+$('#favNow').onclick = function(){ toggleFav(current); };
+$('#clearHistory').onclick = function(){ hist=[]; store.set('history',hist); renderAll(); };
+
+// Shares state with the phone remote (served by the app on the home network).
+function publish(){
+  if(!native) return;
+  var paused = ready && current ? player.getPlayerState()!==YT.PlayerState.PLAYING : false;
+  try{ var js=JSON.stringify({ mode:mode, local:libPublic(), current:current, paused:paused, queue:queue, favs:favs, history:hist.slice(0,30), currentFav: current?isFav(current.id):false, searches:searches.slice(0,10), lastScore:lastScore });
+    if(js!==publish.last){ publish.last=js; native.publishState(js); } }catch(e){}
+}
+
+// ---------- Search ----------
+function parseId(s){
+  var m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/) || s.match(/^([\w-]{11})$/);
+  return m && m[1];
+}
+var searches=store.get('searches',[]), searchCbs={}, searchSeq=0;
+function noteSearch(q){
+  q=String(q||'').trim().replace(/\s+karaoke$/i,''); if(!q) return;
+  searches=searches.filter(function(x){ return x.toLowerCase()!==q.toLowerCase(); });
+  searches.unshift(q); if(searches.length>20) searches.length=20;
+  store.set('searches',searches); renderRecent(); publish();
+}
+function renderRecent(){
+  $('#recentWrap').style.display = searches.length ? 'block' : 'none';
+  $('#recent').innerHTML = searches.slice(0,8).map(function(q,i){ return '<button data-s="'+i+'">'+esc(q)+'</button>'; }).join('');
+  forEachEl($('#recent').querySelectorAll('button'), function(b){ b.onclick=function(){ $('#q').value=searches[+b.dataset.s]; search(); }; });
+}
+function showQuota(){
+  if(!native) return;
+  var used=native.quotaUsed(), lim=native.quotaLimit();
+  $('#quotaInfo').textContent='New searches today: '+used+' of about '+lim+' free. Repeat searches come from the saved results and are free.';
+}
+function showResults(j){
+  if(j.error){ $('#results').innerHTML='<p class="note">'+esc(j.error)+'</p>'; $('#searchInfo').textContent=''; return; }
+  var items=j.items.map(function(it){ return {id:it.id, title:decode(it.title), ch:decode(it.ch||''), thumb:it.thumb}; });
+  $('#searchInfo').textContent = j.cached ? 'Saved results: this search didn\'t use any quota.' : (j.used!=null ? 'Searches today: '+j.used+' of about '+j.limit+'.' : '');
+  $('#results').innerHTML = items.map(function(v,i){ return songRow(v,i); }).join('') || '<p class="note">No results.</p>';
+  bindRows($('#results'), function(i){ enqueue(items[i]); });
+  var first=$('#results .item'); if(first) first.focus();
+  showQuota();
+}
+function searchDone(cb, j){ var f=searchCbs[cb]; delete searchCbs[cb]; if(f) f(j); }
+function search(){
+  var raw=$('#q').value.trim(); if(!raw) return;
+  var id=parseId(raw);
+  if(id){ enqueue({id:id, title:'YouTube video '+id, thumb:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'}); return; }
+  noteSearch(raw);
+  var q = raw + ($('#addKaraoke').checked && !/karaoke/i.test(raw) ? ' karaoke' : '');
+  $('#results').innerHTML='<p class="note">Searching…</p>'; $('#searchInfo').textContent='';
+  if(native){ var cb=++searchSeq; searchCbs[cb]=showResults; native.searchAsync(q, cb); return; }
+  // Plain-browser fallback (no cache)
+  var key=store.get('apiKey','');
+  if(!key){ toast('Add a YouTube API key in Setup to search (or paste a link)'); showTab('settings'); return; }
+  var params={part:'snippet',type:'video',videoEmbeddable:'true',maxResults:'20',q:q,key:key};
+  var url='https://www.googleapis.com/youtube/v3/search?'+Object.keys(params).map(function(k){ return k+'='+encodeURIComponent(params[k]); }).join('&');
+  fetch(url).then(function(r){ return r.json(); }).then(function(j){
+    if(j.error) throw new Error(j.error.message);
+    showResults({items:j.items.map(function(it){ return {id:it.id.videoId, title:it.snippet.title, ch:it.snippet.channelTitle, thumb:it.snippet.thumbnails.medium.url}; })});
+  }).catch(function(e){ showResults({error:'Search failed: '+e.message}); });
+}
+$('#go').onclick=search;
+$('#q').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); search(); } });
+$('#apiKey').value=store.get('apiKey','');
+$('#saveKey').onclick=function(){ var k=$('#apiKey').value.trim(); store.set('apiKey',k); if(native) native.setApiKey(k); toast('Key saved'); };
+if(native) native.setApiKey(store.get('apiKey',''));
+
+// ---------- Mic mixer (box hardware) + music volume ----------
+var mix=null, sendTimers={};
+function mixerSend(name, value){
+  if(!native) return;
+  clearTimeout(sendTimers[name]);
+  sendTimers[name]=setTimeout(function(){ native.mixerSet(name, value|0); }, 120);
+}
+function showMixer(){
+  $('#mixerUi').style.display = mix ? 'block' : 'none';
+  $('#noMixer').style.display = mix ? 'none' : 'block';
+  if(!mix) return;
+  $('#mic').value=mix.mic; $('#echo').value=mix.echo; $('#reverb').value=mix.reverb;
+  $('#v-mic').textContent=mix.mic+' / 10'; $('#v-echo').textContent=mix.echo; $('#v-reverb').textContent=mix.reverb;
+  $('#echoOn').textContent='Echo: '+(mix.echoOn?'ON':'OFF'); $('#echoOn').classList.toggle('on', !!mix.echoOn);
+  $('#reverbOn').textContent='Reverb: '+(mix.reverbOn?'ON':'OFF'); $('#reverbOn').classList.toggle('on', !!mix.reverbOn);
+}
+function refreshMixer(){
+  if(!native){ mix=null; showMixer(); return; }
+  try{ var s=JSON.parse(native.mixerState()); mix = s.available ? s : null; }catch(e){ mix=null; }
+  showMixer();
+}
+['mic','echo','reverb'].forEach(function(id){
+  $('#'+id).oninput=function(){ if(!mix) return; mix[id]=+this.value; showMixer(); mixerSend(id, mix[id]); };
+});
+$('#echoOn').onclick=function(){ if(!mix) return; mix.echoOn=!mix.echoOn; showMixer(); native.mixerSet('echoOn', mix.echoOn?1:0); };
+$('#reverbOn').onclick=function(){ if(!mix) return; mix.reverbOn=!mix.reverbOn; showMixer(); native.mixerSet('reverbOn', mix.reverbOn?1:0); };
+// Presets taken from Popsical's own "Good" / "Karaoke Delight" / "Professional" settings.
+var PRESETS={ dry:{echoOn:0,reverbOn:0}, good:{echoOn:1,echo:40,reverbOn:1,reverb:15}, karaoke:{echoOn:1,echo:40,reverbOn:1,reverb:10}, pro:{echoOn:1,echo:80,reverbOn:1,reverb:25} };
+forEachEl(document.querySelectorAll('[data-preset]'), function(b){ b.onclick=function(){
+  if(!mix) return; var p=PRESETS[b.dataset.preset];
+  Object.keys(p).forEach(function(k){ native.mixerSet(k, p[k]); });
+  setTimeout(refreshMixer, 300); toast('Preset: '+b.textContent);
+}; });
+var music=store.get('musicVol',80); $('#musicVol').value=music; $('#v-music').textContent=music+'%';
+// ---- overall volume (the box's media volume), with an on-screen bar ----
+var volTimer=null;
+function showVolume(v){
+  $('#volPct').textContent=v+'%'; $('#volOsd .lv div').style.width=v+'%'; $('#volOsd').style.display='block';
+  $('#masterVol').value=v; $('#v-master').textContent=v+'%';
+  clearTimeout(volTimer); volTimer=setTimeout(function(){ $('#volOsd').style.display='none'; }, 2200);
+}
+function stepVolume(d){ if(native) native.stepVolume(d); }
+if(native){ var mv=native.getVolume(); $('#masterVol').value=mv; $('#v-master').textContent=mv+'%'; }
+else $('#masterVol').disabled=true;
+var masterSend=null;
+$('#masterVol').oninput=function(){ var v=+this.value; $('#v-master').textContent=v+'%'; clearTimeout(masterSend); masterSend=setTimeout(function(){ if(native) native.setVolume(v); }, 80); };
+$('#musicVol').oninput=function(){ var v=+this.value; music=v; $('#v-music').textContent=v+'%'; store.set('musicVol',v); if(ready) player.setVolume(v); if(native) native.libMusic(v); };
+if(native) setTimeout(refreshMixer, 1500); else showMixer();
+
+// ---------- Phone remote ----------
+function refreshPhone(){
+  if(!native){ $('#phoneUrl').textContent='The phone remote works in the installed app on the box.'; return; }
+  var u=native.remoteUrl(), q=native.remoteQr();
+  setText($('#phoneUrl'), u || 'No network connection');
+  setSrc($('#phoneQr'), q || ''); setDisp($('#phoneQr'), q ? 'block' : 'none');
+  setSrc($('#idleQr img'), q || ''); setDisp($('#idleQr'), q ? 'block' : 'none');
+}
+if(native){ setTimeout(refreshPhone, 800); setInterval(refreshPhone, 60000); }
+
+// Called by the app when a phone sends a command.
+function remoteAdd(v){ enqueue({id:v.id, title:decode(v.title||('YouTube video '+v.id)), thumb:v.thumb||('https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg'), ch:''}, 'phone'); }
+function remoteCmd(c, i){
+  if(c==='skip'){ if(scoreVisible()) closeScore(); else if(mode==='lib') libNext(); else playNext(); }
+  else if(c==='pause') togglePause();
+  else if(c==='restart'){ if(mode==='lib') libRestart(); else if(ready) player.seekTo(0); }
+  else if(c==='resync') resync();
+  else if(c==='fav') toggleFav(current);
+  else if(c==='unfav' && favs[i]) toggleFav(favs[i]);
+  else if(c==='remove' && queue[i]){ queue.splice(i,1); renderAll(); }
+  else if(c==='top' && queue[i]){ queue.unshift(queue.splice(i,1)[0]); renderAll(); toast('Moved to next up'); }
+  setTimeout(publish, 400);
+}
+
+// ---------- D-pad / remote navigation ----------
+function focusables(){ return Array.prototype.slice.call(document.querySelectorAll('#side button, #side input, #side select')).filter(function(e){ return e.offsetParent!==null; }); }
+function moveFocus(dx,dy){
+  var els=focusables(), cur=document.activeElement;
+  if(els.indexOf(cur)<0){ if(els[0]) els[0].focus(); return; }
+  var r=cur.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2, best=null, bd=Infinity;
+  els.forEach(function(e){ if(e===cur) return;
+    var b=e.getBoundingClientRect(), ddx=b.left+b.width/2-cx, ddy=b.top+b.height/2-cy;
+    if(dx && (Math.sign(ddx)!==dx || Math.abs(ddx)<4)) return;
+    if(dy && (Math.sign(ddy)!==dy || Math.abs(ddy)<4)) return;
+    var d = dx ? Math.abs(ddx)+Math.abs(ddy)*3 : Math.abs(ddy)+Math.abs(ddx)*3;
+    if(d<bd){ bd=d; best=e; } });
+  if(best){ best.focus(); best.scrollIntoView(false); }
+}
+document.addEventListener('keydown', function(e){
+  var t=e.target, typing = t.tagName==='INPUT' && (t.type==='text'||t.type==='password'), range = t.type==='range';
+  switch(e.key){
+    case 'ArrowUp': e.preventDefault(); if(menuHidden()) stepVolume(1); else moveFocus(0,-1); break;
+    case 'ArrowDown': e.preventDefault(); if(menuHidden()) stepVolume(-1); else moveFocus(0,1); break;
+    case 'ArrowLeft': if(typing||range) return; e.preventDefault(); if(menuHidden() && mode==='lib' && libCur) libNudge(-100); else moveFocus(-1,0); break;
+    case 'ArrowRight': if(typing||range) return; e.preventDefault(); if(menuHidden() && mode==='lib' && libCur) libNudge(100); else moveFocus(1,0); break;
+    case 'Enter': if(scoreVisible()){ e.preventDefault(); closeScore(); } break;
+    case 'Escape': case 'GoBack': case 'BrowserBack': e.preventDefault(); if(scoreVisible()) closeScore(); else toggleSide(); break;
+    case 'MediaPlayPause': togglePause(); break;
+    case 'MediaTrackNext': if(mode==='lib') libNext(); else playNext(); break;
+    default:
+      if(typing) return;
+      if(e.key==='m'||e.key==='M') toggleSide();
+      else if(e.key===' '){ e.preventDefault(); togglePause(); }
+      else if(e.key==='n'||e.key==='N'){ if(mode==='lib') libNext(); else playNext(); }
+      else if(e.key==='f'||e.key==='F') toggleFav(current);
+      else if(e.key==='r'||e.key==='R') resync();
+  }
+});
+function menuHidden(){ return document.body.classList.contains('hide-side') && !scoreVisible(); }
+function toggleSide(){ document.body.classList.toggle('hide-side'); setTimeout(melReplace, 60); if(!document.body.classList.contains('hide-side')){ if(libCur) libRenderNow(); var f=focusables()[0]; if(f) f.focus(); } }
+window.OpenOke = { showVolume:showVolume, toggleSide:toggleSide, togglePause:togglePause,
+  playNext:function(){ if(mode==='lib') libNext(); else playNext(); },
+  libEnded:libEnded, libChanged:libChanged, libPlayId:libPlayId, libCmd:libCmd, remoteAdd:remoteAdd, remoteCmd:remoteCmd, refreshMixer:refreshMixer, searchDone:searchDone, noteSearch:noteSearch };
+function renderOpts(){
+  $('#optScore').textContent='Singing score after each song: '+(opts.score?'ON':'OFF'); $('#optScore').classList.toggle('on', !!opts.score);
+  var auto = native ? native.getAutostart() : false;
+  $('#optAuto').textContent='Open Bchu’s Karaoke when the box turns on: '+(auto?'ON':'OFF'); $('#optAuto').classList.toggle('on', auto);
+  $('#optAuto').style.display = native ? '' : 'none';
+  $('#optSmooth').textContent='Smooth video (720p): '+(opts.smooth?'ON':'OFF'); $('#optSmooth').classList.toggle('on', !!opts.smooth);
+  $('#optResync').textContent='Auto-resync after a hiccup: '+(opts.autoResync?'ON':'OFF'); $('#optResync').classList.toggle('on', !!opts.autoResync);
+}
+$('#optSmooth').onclick=function(){
+  opts.smooth=!opts.smooth; store.set('opts',opts); document.body.classList.toggle('smooth', !!opts.smooth); renderOpts();
+  toast('Applies from the next song'); };
+$('#optResync').onclick=function(){ opts.autoResync=!opts.autoResync; store.set('opts',opts); renderOpts(); };
+$('#optScore').onclick=function(){ opts.score=!opts.score; store.set('opts',opts); if(!opts.score) stopScoring(); renderOpts(); };
+$('#optAuto').onclick=function(){ if(native){ native.setAutostart(!native.getAutostart()); renderOpts(); } };
+// ---------- My Songs: songs stored on the box, with AI-separated vocals ----------
+// The box mixes the backing track and the vocals itself (StemPlayer); the audio is the clock and the
+// silent video here is nudged to stay in step with it.
+// Sync without jumps where possible: the box's video player can only jump to keyframes (up to 8 s apart, and it
+// always lands on the next one) and ignores speed changes. So a picture that is ahead is frozen for a moment, and
+// a picture that is behind catches up while the music pauses for a moment. libTarget = where the picture should
+// be (seconds, + = ahead of the music); after each correction it's measured again and fine-tuned (max 3 tries).
+var libDrift=[], libLastSeek=0, libHoldUntil=0, libTarget=null, libTries=0, libAuto=store.get('libAuto', false);
+var libMusicUntil=0, libMusicTimer=null, libWaitVideo=0;
+var lib=[], libCur=null, libLyrics=[], libTimer=null, libTicks=0, libPaused=false, libShowLyrics=true, libDelArm=-1;
+var libVox=store.get('libVox',0);
+var libQueue=store.get('libQueue',[]);   // song ids waiting to be sung (My Songs' own up-next list)
+function setMode(m){
+  mode=m; store.set('mode',m);
+  document.body.classList.toggle('mode-lib', m==='lib');
+  $('#modeYt').classList.toggle('on', m==='yt'); $('#modeLib').classList.toggle('on', m==='lib');
+  $('#idleHow').textContent = m==='lib' ? 'Pick one of your songs on the right and press Enter to sing it. During a song, ◀ / ▶ line the picture up with the music.' : 'Search a song on the right, press Enter to queue it.';
+  if(m==='lib'){
+    if(ready && current && player.getPlayerState()===YT.PlayerState.PLAYING){ player.pauseVideo(); ytPausedByMode=true; }
+    libRefresh(); showTab('library');
+  } else {
+    libStop(); libQueue=[]; libSaveQueue(); showTab('search');
+    // back to YouTube: carry on with the queue, or the song My Songs paused
+    if(ready && queue.length && ytIdle()) playNext();
+    else if(ready && current && ytPausedByMode){ ytPausedByMode=false; player.playVideo(); }
+  }
+  publish();
+}
+$('#modeYt').onclick=function(){ setMode('yt'); };
+$('#modeLib').onclick=function(){ setMode('lib'); };
+function fmtTime(sec){ sec=Math.max(0,Math.round(sec||0)); return Math.floor(sec/60)+':'+('0'+sec%60).slice(-2); }
+function libRefresh(){
+  if(!native){ lib=[]; renderLib(); return; }
+  try{ lib=JSON.parse(native.libList()); }catch(e){ lib=[]; }
+  renderLib();
+}
+// Search within My Songs: every word typed must appear in the title or artist (case and accents ignored).
+function plain(s){ s=String(s||'').toLowerCase(); return s.normalize ? s.normalize('NFD').replace(/[\u0300-\u036f]/g,'') : s; }
+function libMatches(v, words){
+  var hay=plain(v.title+' '+(v.artist||''));
+  return words.every(function(w){ return hay.indexOf(w)>=0; });
+}
+$('#libQ').addEventListener('input', function(){ libDelArm=-1; renderLib(); });
+$('#libQ').addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); var first=$('#libList .item'); if(first) first.focus(); } });
+$('#libQClear').onclick=function(){ $('#libQ').value=''; libDelArm=-1; renderLib(); $('#libQ').focus(); };
+function renderLib(){
+  var words=plain($('#libQ').value).split(/\s+/).filter(Boolean), shown=0;
+  $('#libList').innerHTML = lib.map(function(v,i){
+    if(words.length && !libMatches(v, words)) return '';
+    shown++;
+    var note=[v.artist, v.duration?fmtTime(v.duration):'', v.hasVocals?'vocals on/off':'no vocal track', v.hasLyrics?'lyrics':'', v.hasMelody?'pitch bars':'', v.usb?'USB':''].filter(Boolean).join(' · ');
+    return '<div class="pair">'+songRow({title:v.title, thumb:v.hasThumb?'/lib/'+v.id+'/thumb.jpg':''}, i, note)+'<button class="x" data-x="'+i+'">'+(libDelArm===i?'Delete?':'✕')+'</button></div>';
+  }).join('') || '<p class="note">'+(!lib.length ? (native?'No songs on the box yet.':'My Songs only works inside the app on the box.') : 'No songs match “'+esc($('#libQ').value)+'”.')+'</p>';
+  $('#libCount').textContent = !lib.length ? '' : words.length ? '('+shown+' of '+lib.length+')' : '('+lib.length+')';
+  $('#libQClear').style.display = words.length ? '' : 'none';
+  bindRows($('#libList'), function(i){ libChoose(lib[i]); });
+  forEachEl($('#libList').querySelectorAll('.x'), function(b){ b.onclick=function(){
+    var i=+b.dataset.x;
+    if(libDelArm!==i){ libDelArm=i; renderLib(); var again=$('#libList').querySelector('[data-x="'+i+'"]'); if(again) again.focus(); return; }
+    libDelArm=-1; if(native.libDelete(lib[i].id)) toast('Deleted '+lib[i].title); libRefresh();
+  }; });
+  renderLibQueue();
+  var st=[]; try{ st=JSON.parse(native.libStorage()); }catch(e){}
+  $('#libStorage').textContent = st.map(function(d){ return d.name+': '+(d.freeMb/1024).toFixed(1)+' GB free of '+(d.totalMb/1024).toFixed(1)+' GB'; }).join(' · ');
+  libRenderNow();
+}
+function libFind(id){ for(var i=0;i<lib.length;i++) if(lib[i].id===id) return lib[i]; return null; }
+function libSaveQueue(){ store.set('libQueue', libQueue); }
+// Enter on a song: sing it now if nothing is playing, otherwise put it in Up next.
+function libChoose(v){ if(!v) return; if(!libCur && !scoreVisible()) libPlay(v); else libEnqueue(v); }
+function libEnqueue(v){
+  libQueue.push(v.id); libSaveQueue(); toast('Up next: '+v.title+(libQueue.length>1?' ('+libQueue.length+' waiting)':''));
+  renderLibQueue(); publish();
+}
+function libPlayQueued(){
+  while(libQueue.length){ var v=libFind(libQueue.shift()); libSaveQueue(); if(v){ libPlay(v); return true; } }
+  renderLibQueue(); publish(); return false;
+}
+// Skip: the next song in Up next, or stop if there isn't one.
+function libNext(){
+  if(scoreVisible()){ closeScore(); return; }
+  if(libCur && scoringId) stopScoring();
+  if(!libPlayQueued()) libStop();
+}
+function renderLibQueue(){
+  var items=libQueue.map(libFind);
+  $('#libQueueList').innerHTML = items.map(function(v,i){
+    return v ? '<div class="pair">'+songRow({title:v.title, thumb:v.hasThumb?'/lib/'+v.id+'/thumb.jpg':''}, i, (i===0?'Next · ':'')+'Enter = sing now')+'<button class="x" data-x="'+i+'">✕</button></div>' : '';
+  }).join('') || '<p class="note">'+(libCur?'Pick more songs below to line them up.':'Nothing lined up. While a song plays, picking another adds it here.')+'</p>';
+  $('#libQCount').textContent = libQueue.length ? '('+libQueue.length+')' : '';
+  bindRows($('#libQueueList'), function(i){ var v=libFind(libQueue[i]); libQueue.splice(i,1); libSaveQueue(); if(v){ if(libCur && scoringId) stopScoring(); libPlay(v); } });
+  forEachEl($('#libQueueList').querySelectorAll('.x'), function(b){ b.onclick=function(){ libQueue.splice(+b.dataset.x,1); libSaveQueue(); renderLibQueue(); publish(); }; });
+}
+function libRenderNow(){
+  var t = libCur ? (libPaused?'Paused: ':'Now playing: ')+'<b>'+esc(libCur.title)+'</b>'+(native?' · '+fmtTime(native.libPos()/1000)+' / '+fmtTime(libCur.duration):'') : 'Pick a song. These play from the box itself, no internet needed.';
+  setHtml($('#libNow'), t);
+  if(+$('#libVox').value!==libVox) $('#libVox').value=libVox; setText($('#v-vox'), libVox===0?'off':libVox+'%');
+  forEachEl(document.querySelectorAll('[data-vox]'), function(b){ b.classList.toggle('on', +b.dataset.vox===libVox); });
+  setText($('#libSyncInfo'), libSyncText());
+  setText($('#libAutoBtn'), 'Auto-fix: '+(libAuto?'ON':'OFF')); $('#libAutoBtn').classList.toggle('on', libAuto);
+  setText($('#libLyricsBtn'), 'Lyrics: '+(libShowLyrics?'ON':'OFF')); $('#libLyricsBtn').classList.toggle('on', libShowLyrics);
+  setText($('#libBarsBtn'), 'Pitch bars: '+(melOn?'ON':'OFF')); $('#libBarsBtn').classList.toggle('on', melOn);
+  setText($('#libBarsNote'), libCur && !libCur.hasMelody ? 'This song has no melody file yet, so no pitch bars. On the Mac: python3 tools/add_song.py --melody' : '');
+}
+function parseLrc(text){
+  var out=[];
+  String(text||'').split(/\r?\n/).forEach(function(line){
+    var re=/\[(\d+):(\d+(?:\.\d+)?)\]/g, m, times=[], last=0;
+    while((m=re.exec(line))){ times.push(+m[1]*60 + +m[2]); last=re.lastIndex; }
+    var words=line.slice(last).trim();
+    times.forEach(function(t){ out.push({t:t, x:words}); });
+  });
+  out.sort(function(a,b){ return a.t-b.t; });
+  return out;
+}
+// The My Songs video plays in a native player behind this page when the app has one (much lighter for this chip:
+// the page no longer redraws for every video frame). nvid mimics the bits of <video> the sync code uses.
+var nvid = (native && native.vidOpen) ? {
+  style:{},
+  get readyState(){ return native.vidReady() ? 4 : 0; },
+  get currentTime(){ return native.vidPos()/1000; },
+  set currentTime(t){ native.vidSeek(Math.round(t*1000)); },
+  get paused(){ return !native.vidPlaying(); },
+  play:function(){ native.vidPlay(); },
+  pause:function(){ native.vidPause(); },
+  removeAttribute:function(){ native.vidClose(); document.documentElement.classList.remove('nvid'); },
+  load:function(){}
+} : null;
+function libVid(){ return nvid || document.getElementById('localVideo'); }
+function vidPlace(){
+  if(!nvid) return;
+  var b=$('#stage').getBoundingClientRect(), k=window.devicePixelRatio||1;
+  native.vidStage(Math.round(b.left*k), Math.round(b.top*k), Math.round(b.width*k), Math.round(b.height*k));
+}
+function libPlay(v){
+  if(!native||!v) return;
+  if(scoringId) stopScoring();
+  if(scoreVisible()){ clearTimeout(cardTimer); $('#scoreCard').style.display='none'; }
+  libStopVisual();
+  if(!native.libPlay(v.id)){ toast('Can\'t play '+v.title); return; }
+  libCur=v; libPaused=false; libDrift=[]; libLastSeek=Date.now(); libHoldUntil=0;
+  libTarget=null; libTries=0; libMusicUntil=0; clearTimeout(libMusicTimer);
+  // the video takes a moment to start, so the music waits for it; then the gap is measured and fine-tuned
+  if(v.hasVideo){ native.libPause(true); libWaitVideo=Date.now(); } else libWaitVideo=0;
+  native.libVocals(v.hasVocals?libVox:0); native.libMusic(music);
+  var vid=libVid(), cover=$('#localCover');
+  // Android's media player plays the video and fetches it itself, so give it the app's local server address
+  if(v.hasVideo && nvid){ document.documentElement.classList.add('nvid'); vidPlace(); native.vidOpen(v.id); cover.style.display='none'; }
+  else if(v.hasVideo){ vid.src=native.libBase()+'/lib/'+v.id+'/video.mp4'; vid.style.display='block'; try{ vid.play(); }catch(e){} cover.style.display='none'; }
+  else { vid.style.display='none'; cover.src=v.hasThumb?'/lib/'+v.id+'/thumb.jpg':''; cover.style.display=v.hasThumb?'block':'none'; }
+  $('#localTitle').textContent=v.title+(v.artist?' · '+v.artist:''); $('#localTitle').style.display=v.hasVideo?'none':'block';
+  libLyrics = v.hasLyrics ? parseLrc(native.libLyrics(v.id)) : [];
+  libShowLyrics = libLyrics.length>0 && !v.videoHasLyrics;
+  $('#localStage').style.display='block';
+  clearInterval(libTimer); libTimer=setInterval(libTick, 200);
+  melLoad(v);
+  // the pitch bars need the mic too, so it listens when either the score or the bars are on
+  if(native && (scoreEnabled() || (melOn && melHas))){ native.scoreStart(); scoringId='lib:'+v.id; startLive(); }
+  renderLibQueue(); libRenderNow(); publish();
+}
+function libTick(){
+  if(!libCur||!native) return;
+  var a=native.libPos()/1000, vid=libVid(), now=Date.now();
+  if(libCur.hasVideo && libWaitVideo && !libPaused && ((vid.readyState>=2 && vid.currentTime>0.05) || now-libWaitVideo>5000)){
+    native.libPause(false); libWaitVideo=0; libDrift=[]; libLastSeek=now; libTarget=0; libTries=0;   // video is up: start the music
+  }
+  if(libCur.hasVideo && vid.readyState>=2){
+    if(libPaused || now<libHoldUntil){ if(!vid.paused) vid.pause(); }   // paused, or frozen by ◀
+    else {
+      if(vid.paused){ try{ vid.play(); }catch(e){} if(libHoldUntil){ libHoldUntil=0; libDrift=[]; libLastSeek=now; } }
+      // Android's media player reports the video time unevenly (one-off jumps of a second or more), so judge the
+      // drift on the median of the last 7 readings, and not while a correction is still settling
+      else if(!libMusicUntil && !libWaitVideo && now-libLastSeek>800){ libDrift.push(vid.currentTime-a); if(libDrift.length>7) libDrift.shift(); }
+      var d=libDriftNow();
+      if(d!==null && libDrift.length>=5 && libTarget!==null){
+        if(Math.abs(libTarget-d)>0.08 && libTries<3) libAlignTo(libTarget, d);   // not there yet: fine-tune
+        else libTarget=null;
+      } else if(libAuto && d!==null && libDrift.length>=5 && Math.abs(d)>0.25 && now-libLastSeek>3000){
+        libTries=0; libAlignTo(0, d);
+      }
+    }
+  }
+  if(libShowLyrics && libLyrics.length){
+    var i=-1; for(var k=0;k<libLyrics.length;k++){ if(libLyrics[k].t<=a+0.25) i=k; else break; }
+    var cur=i>=0?libLyrics[i].x:'', next=i+1<libLyrics.length?libLyrics[i+1].x:'';
+    if(i<0 && libLyrics.length) cur='♪ '+fmtTime(libLyrics[0].t-a)+' ♪';
+    var lyc=$('#lyCur');
+    setText(lyc, cur||'♪'); setText($('#lyNext'), next);
+    if(lyc.classList.contains('sung')!==(i>=0)) lyc.classList.toggle('sung', i>=0);
+    setDisp($('#lyrics'), 'block');
+  } else setDisp($('#lyrics'), 'none');
+  if(++libTicks%5===0){ if(!document.body.classList.contains('hide-side')) libRenderNow(); melLiveText(); }
+  if(libTicks%10===0) publish();   // keeps the phone's sync reading live
+}
+function libStopVisual(){
+  clearInterval(libTimer); libTimer=null;
+  clearTimeout(libMusicTimer); libMusicUntil=0; libWaitVideo=0; libHoldUntil=0; libTarget=null; libDrift=[];
+  var vid=libVid(); try{ vid.pause(); }catch(e){} vid.removeAttribute('src'); try{ vid.load(); }catch(e){}
+  $('#localStage').style.display='none'; $('#lyrics').style.display='none';
+  melStop();
+}
+function libStop(){
+  if(native && libCur) native.libStop();
+  if(libCur && scoringId) stopScoring();
+  libStopVisual(); libCur=null; libPaused=false; libRenderNow(); publish();
+}
+function libTogglePause(){
+  if(!libCur) return;
+  libPaused=!libPaused;
+  if(libMusicUntil){ clearTimeout(libMusicTimer); libMusicUntil=0; }
+  native.libPause(libPaused || !!libWaitVideo);
+  if(scoringId) native.scorePause(libPaused);
+  var vid=libVid(); if(libPaused){ vid.pause(); libHoldUntil=0; libTarget=null; libDrift=[]; }
+  else { libLastSeek=Date.now(); libTarget=0; libTries=0; }   // after a pause, check the sync again
+  libRenderNow(); publish();
+}
+function libRestart(){
+  if(!libCur) return;
+  clearTimeout(libMusicTimer); libMusicUntil=0; libHoldUntil=0; libDrift=[]; libLastSeek=Date.now();
+  native.libSeek(0); if(!libPaused && !libWaitVideo) native.libPause(false);
+  if(libCur.hasVideo){ libVid().currentTime=0; libTarget=0; libTries=0; }
+}
+function libResync(){ if(!libCur||!libCur.hasVideo) return; libTries=0; libAlignTo(0); }
+// Freeze the picture for ms while the music carries on.
+function libHold(ms){
+  libHoldUntil=Math.max(Date.now(), libHoldUntil)+ms; libDrift=[];
+  try{ libVid().pause(); }catch(e){}
+}
+// Pause just the music for ms (the picture keeps going), then carry on. Calling it again replaces the time left.
+function libHoldMusic(ms){
+  if(!native||!libCur||libPaused) return;
+  clearTimeout(libMusicTimer); native.libPause(true); libMusicUntil=Date.now()+ms; libDrift=[];
+  libMusicTimer=setTimeout(libMusicGo, ms);
+}
+function libMusicGo(){
+  clearTimeout(libMusicTimer); libMusicTimer=null;
+  if(!libMusicUntil) return;
+  libMusicUntil=0; libDrift=[]; libLastSeek=Date.now();
+  if(native && libCur && !libPaused) native.libPause(false);
+}
+// Put the picture t seconds from the music (+ = ahead): hold it if it's too far ahead, otherwise jump forward
+// (the tick then holds any overshoot).
+function libAlignTo(t, d){
+  var vid=libVid(), a=native.libPos()/1000;
+  if(d==null) d=libDriftNow();
+  if(d==null) d=vid.currentTime-a;
+  libTarget=t; libTries++;
+  if(t<d){ libHold((d-t)*1000); return; }                  // ahead: freeze the picture
+  libHoldUntil=0;
+  if(t-d<=5){ libHoldMusic((t-d)*1000); return; }          // behind a little: pause the music so the picture catches up
+  // far behind: jump the video (it lands on the next keyframe; the overshoot is then frozen away)
+  vid.currentTime=Math.max(0, a+t+0.05); libLastSeek=Date.now(); libDrift=[];
+  if(!libPaused){ try{ vid.play(); }catch(e){} }
+}
+// How far the picture is from the music, in seconds (+ = picture ahead), or null while it's still being measured.
+function libDriftNow(){
+  if(libDrift.length<3 || Date.now()<libHoldUntil || libMusicUntil || libWaitVideo) return null;
+  var sorted=libDrift.slice().sort(function(x,y){ return x-y; });
+  return sorted[sorted.length>>1];
+}
+function libSyncText(){
+  if(!libCur) return '';
+  if(!libCur.hasVideo) return '(no video)';
+  if(Date.now()<libHoldUntil) return '(holding the picture…)';
+  if(libMusicUntil||libWaitVideo) return '(catching up…)';
+  var d=libDriftNow();
+  if(d===null) return '(measuring…)';
+  if(Math.abs(d)<0.1) return '(in sync)';
+  return '(picture '+Math.abs(d).toFixed(1)+' s '+(d>0?'ahead':'behind')+')';
+}
+// Manual sync. ms<0: the picture is ahead, so freeze it that long while the music carries on.
+// ms>0: the picture is behind, so jump it forward (first using up any hold still running).
+function libNudge(ms){
+  if(!libCur||!libCur.hasVideo||!native) return;
+  var now=Date.now(), base=libTarget;
+  if(base===null){ base=libDriftNow(); if(base===null) base=libVid().currentTime-native.libPos()/1000; }
+  libTarget=base+ms/1000; libTries=1;   // where you want it; the tick checks afterwards and fine-tunes
+  if(ms<0){
+    toast('Picture held back '+(-ms/1000)+' s');
+    if(libMusicUntil>now){                       // a music pause is running: shorten it first
+      var leftM=libMusicUntil-now;
+      if(leftM>-ms){ libHoldMusic(leftM+ms); libRenderNow(); return; }
+      ms+=leftM; libMusicGo();
+    }
+    if(ms<0) libHold(-ms);
+  } else {
+    toast('Music paused '+(ms/1000)+' s so the picture catches up');
+    if(libHoldUntil>now){                        // a picture freeze is running: shorten it first
+      var left=libHoldUntil-now;
+      if(left>=ms){ libHoldUntil-=ms; libRenderNow(); return; }
+      ms-=left; libHoldUntil=0;
+    }
+    libHoldMusic(Math.max(0, libMusicUntil-now)+ms);   // quick presses add up
+  }
+  libRenderNow(); setTimeout(publish, 300);
+}
+function setLibAuto(on){ libAuto=!!on; store.set('libAuto', libAuto); libRenderNow(); publish(); }
+function setVox(p){
+  libVox=Math.max(0,Math.min(100,p|0)); store.set('libVox',libVox);
+  if(native && libCur) native.libVocals(libCur.hasVocals?libVox:0);
+  libRenderNow(); publish();
+}
+function libEnded(){
+  var song=libCur, r=(song && scoringId) ? stopScoring() : null;
+  libStopVisual(); libCur=null; libRenderNow(); publish();
+  if(r && r.seconds>=30 && song && opts.score) showScore(r, {title:song.title, id:'lib:'+song.id});
+  else if(libQueue.length) setTimeout(function(){ if(!libCur && !scoreVisible()) libPlayQueued(); }, 1500);
+}
+function libChanged(){ libRefresh(); publish(); }
+
+// ---------- Pitch bars (My Songs) ----------
+// melody.json holds the song's sung notes, worked out on the Mac from the AI-separated vocals. The bars are
+// drawn and graded by the app on its own layer above this page (PitchBars.java): drawn here, anything big
+// moving over the video made this chip redraw the whole screen every frame and the video got choppy.
+// #pitchBars is only a placeholder that marks where they go.
+var melJson='', melHas=false, melOn=store.get('melOn',true), melShown=false;
+function setMelOn(on){
+  melOn=!!on; store.set('melOn', melOn);
+  if(libCur){ if(melOn && melHas){ melStart(); if(!scoringId && native){ native.scoreStart(); scoringId='lib:'+libCur.id; startLive(); } } else melStop(); }
+  libRenderNow(); publish();
+}
+function melLoad(v){
+  melStop(); melJson=''; melHas=false;
+  if(!native || !v.hasMelody) return;
+  try{ melJson=native.libMelody(v.id); var j=JSON.parse(melJson); melHas=!!(j && j.notes && j.notes.length); }catch(e){ melHas=false; }
+  if(melOn && melHas) melStart();
+}
+function melRect(){
+  var b=$('#pitchBars').getBoundingClientRect(), k=window.devicePixelRatio||1;
+  return [Math.round(b.left*k), Math.round(b.top*k), Math.round(b.width*k), Math.round(b.height*k)];
+}
+function melStart(){
+  if(!melHas || !native) return;
+  $('#pitchBars').style.display='block';
+  document.body.classList.add('bars-on');
+  var r=melRect(); native.barsShow(melJson, r[0], r[1], r[2], r[3]); melShown=true;
+}
+function melStop(){
+  if(melShown && native) native.barsHide();
+  melShown=false; document.body.classList.remove('bars-on');
+  $('#pitchBars').style.display='none'; $('#melLive').style.display='none';
+}
+function melReplace(){ vidPlace(); if(melShown){ var r=melRect(); native.barsRect(r[0], r[1], r[2], r[3]); } }   // the stage resized (menu shown/hidden)
+function melStats(){ try{ return JSON.parse(native.barsResult()); }catch(e){ return {frames:0, hits:0}; } }
+// Share of the melody's notes sung on pitch; about 70% is excellent once detection lag and consonants are allowed for.
+function melScoreOf(st){ return st.frames ? Math.min(100, Math.round(st.hits/st.frames/0.7*100)) : 0; }
+function melResult(){ if(!melHas) return null; var st=melStats(); return st.frames>=40 ? melScoreOf(st) : null; }
+function melLiveText(){}   // the live Melody % is drawn on the bars layer itself
+function libPlayId(id, queueIt){
+  if(mode!=='lib') setMode('lib');
+  libRefresh();
+  var v=libFind(id);
+  if(!v){ toast('That song isn\'t on the box'); return; }
+  if(queueIt) libChoose(v); else { if(libCur && scoringId) stopScoring(); libPlay(v); }
+}
+function libCmd(c, v){
+  if(c==='pause') libTogglePause();
+  else if(c==='restart') libRestart();
+  else if(c==='stop') libStop();
+  else if(c==='vocals') setVox(v);
+  else if(c==='lyrics'){ libShowLyrics=!!v; libRenderNow(); publish(); }
+  else if(c==='resync') libResync();
+  else if(c==='nudge') libNudge(v);
+  else if(c==='autosync') setLibAuto(v);
+  else if(c==='mode') setMode(v?'lib':'yt');
+  else if(c==='next') libNext();
+  else if(c==='unqueue' && libQueue[v]!=null){ libQueue.splice(v,1); libSaveQueue(); renderLibQueue(); }
+  else if(c==='qtop' && libQueue[v]!=null){ libQueue.unshift(libQueue.splice(v,1)[0]); libSaveQueue(); renderLibQueue(); toast('Moved to next up'); }
+  else if(c==='bars') setMelOn(!!v);
+  setTimeout(publish, 300);
+}
+function libPublic(){
+  var d=libCur?libDriftNow():null;
+  var lq=libQueue.map(function(id){ var s=libFind(id); return {id:id, title:s?s.title:id}; });
+  return libCur ? {queue:lq, bars:melOn, hasMelody:!!libCur.hasMelody, id:libCur.id, title:libCur.title, paused:libPaused, vocals:libVox, lyrics:libShowLyrics, hasVocals:!!libCur.hasVocals, hasLyrics:libLyrics.length>0,
+                   hasVideo:!!libCur.hasVideo, drift:d===null?null:Math.round(d*1000), holding:Date.now()<libHoldUntil, catching:!!(libMusicUntil||libWaitVideo), autoSync:libAuto} : {queue:lq, bars:melOn, vocals:libVox, autoSync:libAuto};
+}
+$('#libPauseBtn').onclick=libTogglePause;
+$('#libRestartBtn').onclick=libRestart;
+$('#libStopBtn').onclick=libStop;
+$('#libNextBtn').onclick=libNext;
+$('#libBarsBtn').onclick=function(){ setMelOn(!melOn); };
+$('#libResyncBtn').onclick=function(){ libResync(); toast('⟲ Snapped the picture to the music'); };
+$('#libAutoBtn').onclick=function(){ setLibAuto(!libAuto); };
+forEachEl(document.querySelectorAll('[data-nudge]'), function(b){ b.onclick=function(){ libNudge(+b.dataset.nudge); }; });
+$('#libLyricsBtn').onclick=function(){ libShowLyrics=!libShowLyrics; libRenderNow(); publish(); };
+forEachEl(document.querySelectorAll('[data-vox]'), function(b){ b.onclick=function(){ setVox(+b.dataset.vox); }; });
+var voxSend=null;
+$('#libVox').oninput=function(){ var p=+this.value; $('#v-vox').textContent=p===0?'off':p+'%'; clearTimeout(voxSend); voxSend=setTimeout(function(){ setVox(p); }, 80); };
+if(mode==='lib') setMode('lib'); else document.body.classList.remove('mode-lib');
+
+renderOpts(); renderRecent(); showQuota();
+renderAll();
+$('#q').focus();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Songs to add to My Songs: one YouTube link (or playlist link, or music file) per line.
+# Run:  python3 tools/add_song.py -f tools/queue.txt
+# Finished links get ticked off (turned into comments), so you can keep adding
+# new links at the bottom and run it again any time. Lines starting with # are ignored.
+
+# ✓ added: Somewhere Only We Know —  https://www.youtube.com/watch?v=-HwPKDlb3e8
+# ✓ added: cherry flavoured love inside your heart [bad pieces]ㅣ가사/Lyrics —  https://www.youtube.com/watch?v=rBM1q1FAaBw
+# ✓ added: HOME NOT FOUND —  https://www.youtube.com/watch?v=HeTnj7ARN1Y
